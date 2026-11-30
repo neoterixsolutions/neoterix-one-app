@@ -69,6 +69,9 @@ nav button{font-size:10px} nav .i{font-size:18px}
 .jnow{background:#E3EEFA;color:var(--a);font-size:11px;padding:1px 6px;border-radius:6px;margin-left:4px}
 .ln{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)} .ln:last-child{border:0} .ln .nm{flex:1;font-size:14px}
 select.sm{width:auto;padding:7px;font-size:13px} .two select.sm{width:100%}
+/* v31: long remarks wrap instead of widening the page */
+html,body{max-width:100%;overflow-x:hidden} .card,.act,.muted,.note,.name,.h,.st,label,summary{overflow-wrap:anywhere;word-break:break-word}
+td.wrap{white-space:normal;text-align:left;min-width:160px;max-width:280px;overflow-wrap:anywhere} .rm{color:#1565C0;font-size:12px;cursor:pointer;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -86,6 +89,13 @@ function store(k, v) {
   } catch (e) { return null; }
 }
 function $(id) { return document.getElementById(id); }
+// long text: first part + "Read more" that opens the full text in place (wrapped)
+function rm(t, n) {
+  t = String(t === null || t === undefined ? '' : t); n = n || 160;
+  if (t.length <= n + 20) return esc(t);
+  S.rmT = S.rmT || {}; S.rmN = (S.rmN || 0) + 1; var id = 'rm' + S.rmN; S.rmT[id] = esc(t);
+  return '<span id="' + id + '">' + esc(t.slice(0, n)) + '… <span class="rm" onclick="event.stopPropagation();this.parentNode.innerHTML=S.rmT[\'' + id + '\']">Read more</span></span>';
+}
 function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
 function inr(n) { n = Number(n || 0); return 'Rs ' + n.toLocaleString('en-IN', {maximumFractionDigits: 0}); }
 function lakh(n) { n = Number(n || 0); if (Math.abs(n) >= 100000) return 'Rs ' + (n / 100000).toFixed(2) + ' L'; return inr(n); }
@@ -210,10 +220,11 @@ function renderNav() {
 function go(tab, fromHistory) {
   S.seq = (S.seq || 0) + 1;
   if (!fromHistory) { try { history.pushState({t: tab}, ''); } catch (e) {} }
-  if (['dsr', 'svc', 'dsrteam', 'logins', 'home', 'upd', 'coll'].indexOf(tab) > -1) {
+  if (['dsr', 'svc', 'dsrteam', 'logins', 'home', 'upd', 'coll', 'daily'].indexOf(tab) > -1) {
     if ($('hb_home')) $('hb_home').style.display = tab === 'home' ? 'none' : '';
     if (tab === 'home') { S.tab = 'home'; return home(); }
     S.tab = tab;
+    if (tab === 'daily') return dailyScreen();
     if (tab === 'upd') return updScreen();
     if (tab === 'coll') return collScreen();
     return tab === 'dsr' ? dsrScreen() : tab === 'svc' ? svcScreen(false) : tab === 'dsrteam' ? dsrTeamScreen() : portalAdmin();
@@ -266,26 +277,34 @@ function work() {
       d.retApprovals = (d.retApprovals || []).filter(function (r) { return keep(r.vertical); });
       d.stageApprovals = (d.stageApprovals || []).filter(function (r) { return keep(r.vertical); });
       d.held = (d.held || []).filter(function (r) { return keep(r.order.Vertical); });
+      d.incApprovals = (d.incApprovals || []).filter(function (r) { return keep(r.vertical); });
       d.follow = (d.follow || []).filter(function (r) { return keep(r.Vertical); });
       d.approvals = (d.approvals || []).filter(function (r) { return r.verts ? r.verts.split(',').map(function (x) { return x.trim(); }).indexOf(S.wv) > -1 : (!r.company || r.company === sv.company); });
     }
     if (u.mgr) h += '<div class="chips"><span class="chip ' + (S.scope === 'mine' ? 'on' : '') + '" onclick="S.scope=\'mine\';work()">My tasks</span><span class="chip ' + (S.scope === 'team' ? 'on' : '') + '" onclick="S.scope=\'team\';work()">Whole team</span></div>';
     var over = d.tasks.filter(function (t) { return t.Overdue; }).length;
     var credR = (d.stageApprovals || []).filter(function (r) { return r.kind === 'Credit'; }), stR = (d.stageApprovals || []).filter(function (r) { return r.kind !== 'Credit'; });
-    var nAp = (d.payApprovals || []).length + (d.retApprovals || []).length + (d.stageApprovals || []).length + (d.approvals || []).length;
+    var nAp = (d.payApprovals || []).length + (d.retApprovals || []).length + (d.stageApprovals || []).length + (d.approvals || []).length + (d.incApprovals || []).length;
     if (nAp) {
       h += '<div class="h" style="color:#B26A00">Waiting for your approval · ' + nAp + '</div>';
       if (credR.length) { h += '<div class="st">Proceed without full payment · ' + credR.length + '</div>'; credR.forEach(function (r) { h += stageReqCard(r); }); }
       if ((d.payApprovals || []).length) { h += '<div class="st">Payments to approve · ' + d.payApprovals.length + '</div>'; d.payApprovals.forEach(function (r) { h += payReqCard(r); }); }
       if (stR.length) { h += '<div class="st">Stage changes to approve · ' + stR.length + '</div>'; stR.forEach(function (r) { h += stageReqCard(r); }); }
       if ((d.retApprovals || []).length) { h += '<div class="st">Retailer deletions to approve · ' + d.retApprovals.length + '</div>'; d.retApprovals.forEach(function (r) { h += retDelCard(r); }); }
+      if ((d.incApprovals || []).length) {
+        h += '<div class="st" id="wkinc">Incentives to approve · ' + d.incApprovals.length + '</div>';
+        d.incApprovals.forEach(function (o) {
+          h += '<div class="card"><div class="row item" onclick="openOrder(\'' + o.id + '\')"><b>' + esc(o.customer) + '</b><b>' + inr(o.total) + '</b></div><div class="muted">' + esc(o.id) + ' · ' + esc(o.vertical) + ' · ' + esc(o.date) + ' · ' + esc(o.kw === null ? '?' : o.kw) + ' kW · ' + esc(o.lt) + '</div>' +
+            '<div>' + o.parts.map(function (x) { return esc(x[0]) + ': ' + esc(x[1]) + ' ' + inr(x[2]); }).join(' · ') + '</div><span class="badge amber">' + esc(o.status) + '</span>' + incApprBtns(o.id, 'Pending') + '</div>';
+        });
+      }
     }
     h += '<div class="h">' + (S.scope === 'team' ? 'Team work' : 'My work') + ' · ' + d.tasks.length + '</div>';
     if (over) h += '<div class="note bad">' + over + ' task' + (over > 1 ? 's are' : ' is') + ' overdue.</div>';
     if (d.service) h += '<div class="card item" onclick="svcScreen(false)"><div class="row"><b>Service requests</b><span class="badge ' + (d.service ? 'amber' : '') + '">' + (d.service || 0) + ' open</span></div></div>';
     if (d.dsr && d.dsr.pending) h += '<div class="card item" onclick="dsrScreen()"><div class="row"><b>Daily sales summary</b><span class="badge ' + (d.dsr.pending ? 'amber' : 'green') + '">' + (d.dsr.pending ? d.dsr.pending + ' to fill today' : 'Done today') + '</span></div></div>';
 
-    if (!d.tasks.length && !(d.follow || []).length && !(d.approvals || []).length && !(d.payApprovals || []).length && !(d.retApprovals || []).length && !(d.stageApprovals || []).length) h += '<div class="card muted">Nothing waiting on you right now.</div>';
+    if (!d.tasks.length && !(d.follow || []).length && !nAp) h += '<div class="card muted">Nothing waiting on you right now.</div>';
     if ((d.approvals || []).length) {
       h += '<div class="st">Stock entries to approve · ' + d.approvals.length + '</div>';
       d.approvals.forEach(function (r) { h += reqCard(r, true); });
@@ -295,7 +314,7 @@ function work() {
       h += '<div class="st">Retailer follow-ups due · ' + d.follow.length + '</div>';
       d.follow.forEach(function (r) {
         h += '<div class="card item" onclick="openRetailer(\'' + r.RetailerID + '\')"><div class="row"><div class="name">' + esc(r.Name) + '</div><span class="badge amber">Follow up ' + esc(r.NextFollowUp) + '</span></div>' +
-          '<div class="muted">' + esc(r.Area || '') + (r.LastOrder ? ' · last order ' + esc(r.LastOrder) + ' (' + r.Days + ' d)' : ' · no order yet') + (S.scope === 'team' ? ' · ' + esc(r.SalesExec) : '') + '</div>' + (r.FollowUpNote ? '<div class="muted">' + esc(r.FollowUpNote) + '</div>' : '') + '</div>';
+          '<div class="muted">' + esc(r.Area || '') + (r.LastOrder ? ' · last order ' + esc(r.LastOrder) + ' (' + r.Days + ' d)' : ' · no order yet') + (S.scope === 'team' ? ' · ' + esc(r.SalesExec) : '') + '</div>' + (r.FollowUpNote ? '<div class="muted">' + rm(r.FollowUpNote, 120) + '</div>' : '') + '</div>';
       });
       if (d.tasks.length) h += '<div class="st">Tasks</div>';
     }
@@ -386,7 +405,7 @@ function input(k, v, vert) {
   } else if (f.t === 'textarea') {
     h += '<textarea id="' + id + '" data-f="' + k + '">' + esc(v) + '</textarea>';
   } else {
-    var type = f.t === 'number' ? 'number' : (f.t === 'date' ? (/^[0-9]{4}-/.test(v) || !v ? 'date' : 'text') : (f.t === 'tel' ? 'tel' : 'text'));
+    var type = f.t === 'number' ? 'number' : (f.t === 'date' ? (/^[0-9]{4}-/.test(v) || !v ? 'date' : 'text') : (f.t === 'tel' ? 'tel' : (f.t === 'email' ? 'email' : 'text')));
     h += '<input id="' + id + '" data-f="' + k + '" type="' + type + '"' + (f.t === 'number' ? ' inputmode="decimal"' : '') + ' value="' + esc(v) + '">';
   }
   return h;
@@ -500,7 +519,7 @@ function renderOrder(d) {
   }
 
   // activity
-  h += '<div class="st">History</div><div class="card">' + (d.activity.length ? d.activity.map(function (a) { return '<div class="act"><span class="muted">' + esc(a.Time) + ' · ' + esc(a.User) + '</span><br>' + esc(a.Action) + ': ' + esc(a.Detail) + '</div>'; }).join('') : '<span class="muted">No history yet.</span>') + '</div>';
+  h += '<div class="st">History</div><div class="card">' + (d.activity.length ? d.activity.map(function (a) { return '<div class="act"><span class="muted">' + esc(a.Time) + ' · ' + esc(a.User) + '</span><br>' + esc(a.Action) + ': ' + rm(a.Detail) + '</div>'; }).join('') : '<span class="muted">No history yet.</span>') + '</div>';
   set(h);
   S.curOrder = d;
 }
@@ -604,6 +623,7 @@ function leadForm() {
   if (S.boot.lines[vid] === 'Retail') return retailOrderForm(vid);
   var h = '<div class="card" id="lf"><div class="h">New EPC lead</div>';
   h += '<label>Customer name *</label><input id="l_name"><label>Mobile *</label><input id="l_mob" type="tel" inputmode="tel">';
+  h += '<label>Customer email (optional now – needed before warranty)</label><input id="l_mail" type="email" inputmode="email" autocomplete="off">';
   h += '<label>City / village</label><input id="l_city"><label>Address</label><textarea id="l_addr"></textarea>';
   h += '<label>Expected capacity (kW)</label><input id="l_kw" type="number" inputmode="decimal">';
   h += '<label>Lead quality</label><select id="l_tmp"><option value="">— not yet —</option><option>Hot</option><option>Warm</option><option>Cold</option></select>';
@@ -618,7 +638,7 @@ function leadPeople() {
 }
 function saveLead(force) {
   var b = $('l_btn'); b.disabled = true;
-  call('createLead', {Vertical: $('l_v').value, CustomerName: $('l_name').value, Mobile: $('l_mob').value, City: $('l_city').value, Address: $('l_addr').value, CapacityKW: $('l_kw').value, LeadType: $('l_src').value, LeadTemp: $('l_tmp') ? $('l_tmp').value : '', SalesExec: $('l_se').value, NextAction: $('l_note').value, force: force}, function (d) {
+  call('createLead', {Vertical: $('l_v').value, CustomerName: $('l_name').value, Mobile: $('l_mob').value, CustEmail: $('l_mail') ? $('l_mail').value : '', City: $('l_city').value, Address: $('l_addr').value, CapacityKW: $('l_kw').value, LeadType: $('l_src').value, LeadTemp: $('l_tmp') ? $('l_tmp').value : '', SalesExec: $('l_se').value, NextAction: $('l_note').value, force: force}, function (d) {
     b.disabled = false;
     if (d.duplicate) {
       if (confirmBox(d.duplicate.CustomerName + ' with this mobile is already active at ' + d.duplicate.Stage + '. Create a new lead anyway?')) saveLead(true); else openOrder(d.duplicate.OrderID);
@@ -741,6 +761,22 @@ function collScreen() {
 
 // ---------------------------------------------------------------- Daily work updates (v22)
 function dShift(d, n) { var x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+// v31: one "Daily reports" tile – my summary / work updates / team summaries as tabs
+function dailyScreen() {
+  var u = S.boot.user;
+  if (!S.dly) S.dly = u.mgr ? 'upd' : (u.dsr ? 'dsr' : 'upd');
+  if (S.dly === 'dsr' && !u.dsr) S.dly = 'upd';
+  if (S.dly === 'dsrteam' && !u.mgr) S.dly = 'upd';
+  return S.dly === 'dsr' ? dsrScreen() : S.dly === 'dsrteam' ? dsrTeamScreen() : updScreen();
+}
+function dailyChips(cur) {
+  var u = S.boot.user, c = [];
+  if (u.dsr) c.push(['dsr', 'My sales summary']);
+  c.push(['upd', u.mgr ? 'Work updates' : 'My work update']);
+  if (u.mgr) c.push(['dsrteam', 'Team sales summaries']);
+  if (c.length < 2) return '';
+  return '<div class="chips">' + c.map(function (x) { return '<span class="chip ' + (cur === x[0] ? 'on' : '') + '" onclick="S.dly=\'' + x[0] + '\';dailyScreen()">' + x[1] + '</span>'; }).join('') + '</div>';
+}
 function updScreen() {
   S.upd = S.upd || {range: 'today', vertical: ''};
   var td = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10), q = {vertical: S.upd.vertical};
@@ -752,7 +788,7 @@ function updScreen() {
   call('dayReport', q, function (d) {
     S.updD = d;
     var t = d.total, lbl = d.from === d.to ? fmtD(d.from) : fmtD(d.from) + ' – ' + fmtD(d.to);
-    var h = '<div class="h">Daily work updates</div><div class="g2"><select onchange="S.upd.range=this.value;if(this.value!==\'date\')updScreen();else $(\'upd_dt\').style.display=\'\'">' +
+    var h = dailyChips('upd') + '<div class="h">Daily work updates</div><div class="g2"><select onchange="S.upd.range=this.value;if(this.value!==\'date\')updScreen();else $(\'upd_dt\').style.display=\'\'">' +
       [['today', 'Today'], ['yday', 'Yesterday'], ['week', 'Last 7 days'], ['date', 'Pick a date']].map(function (x) { return '<option value="' + x[0] + '"' + (S.upd.range === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>' +
       (d.mgr ? '<select onchange="S.upd.vertical=this.value;updScreen()"><option value="">All verticals</option>' + d.verticals.map(function (v) { return '<option value="' + esc(v.id) + '"' + (v.id === d.vertical ? ' selected' : '') + '>' + esc(v.id + ' ' + v.name) + '</option>'; }).join('') + '</select>' : '<span></span>') + '</div>' +
       '<input type="date" id="upd_dt" style="margin-top:6px;' + (S.upd.range === 'date' ? '' : 'display:none') + '" value="' + esc(S.upd.date || td) + '" onchange="S.upd.date=this.value;S.upd.range=\'date\';updScreen()">' +
@@ -778,7 +814,7 @@ function updScreen() {
       if (p.overdue) chips.push('<span class="badge red" style="margin:2px 4px 0 0">' + p.overdue + ' task' + (p.overdue === 1 ? '' : 's') + ' overdue</span>');
       h += '<div class="card"><div class="row"><b>' + esc(p.name) + '</b><span class="muted"' + (p.active ? '' : ' style="color:#C62828"') + '>' + (p.last ? 'last active ' + esc(p.last.slice(d.from === d.to ? 11 : 5)) : (p.active ? '' : 'no activity')) + '</span></div>' +
         '<div>' + chips.join('') + '</div>' +
-        (p.items.length ? '<details' + (!d.mgr ? ' open' : '') + '><summary>See what ' + esc(p.name.split(' ')[0]) + ' did (' + p.items.length + ')</summary>' + p.items.map(function (x) { return '<div class="act"><span class="muted">' + esc(x.t.slice(d.from === d.to ? 11 : 5)) + '</span> · ' + esc(x.x) + '</div>'; }).join('') + '</details>' : '') +
+        (p.items.length ? '<details' + (!d.mgr ? ' open' : '') + '><summary>See what ' + esc(p.name.split(' ')[0]) + ' did (' + p.items.length + ')</summary>' + p.items.map(function (x) { return '<div class="act"><span class="muted">' + esc(x.t.slice(d.from === d.to ? 11 : 5)) + '</span> · ' + rm(x.x) + '</div>'; }).join('') + '</details>' : '') +
         (p.active && (!d.mgr || p.name === S.boot.user.name) ? '<button class="btn green" style="margin-top:8px" onclick="updShare(' + i + ')">Share my update on WhatsApp</button>' : '') + '</div>';
     });
     S.updList = act.concat(idle);
@@ -928,7 +964,7 @@ function renderRetailer(d) {
   h += '<div class="card" style="margin-top:10px"><div class="row"><div class="name" style="font-size:18px">' + esc(r.Name) + '</div>' + (r.Status === 'Inactive' ? '<span class="badge red">Inactive</span>' : bucketBadge(d.days)) + '</div>' +
     '<div class="muted">' + esc(r.Vertical) + ' · ' + esc(r.Area || 'No area') + (r.City ? ' · ' + esc(r.City) : '') + (r.SalesExec ? ' · ' + esc(r.SalesExec) : '') + '</div>' +
     (r.GSTIN ? '<div class="muted">GSTIN ' + esc(r.GSTIN) + '</div>' : '') + '<div style="margin-top:6px">Last order: <b>' + esc(d.last || 'none yet') + '</b></div>' +
-    (r.NextFollowUp ? '<div>Next follow-up: <b>' + esc(String(r.NextFollowUp).slice(0, 10)) + '</b>' + (r.FollowUpNote ? ' · ' + esc(r.FollowUpNote) : '') + '</div>' : '') +
+    (r.NextFollowUp ? '<div>Next follow-up: <b>' + esc(String(r.NextFollowUp).slice(0, 10)) + '</b>' + (r.FollowUpNote ? ' · ' + rm(r.FollowUpNote) : '') + '</div>' : '') +
     (!r.Mobile ? '<button class="btn sec" onclick="addRetMobile(\'' + r.RetailerID + '\',function(){openRetailer(\'' + r.RetailerID + '\')})">+ Add mobile number</button>' : '') +
     (r.Mobile ? '<div class="two"><a class="btn sec" style="text-align:center;text-decoration:none" href="tel:' + esc(r.Mobile) + '">Call</a><a class="btn sec" style="text-align:center;text-decoration:none" target="_blank" href="https://wa.me/91' + esc(String(r.Mobile).replace(/\D/g, '').slice(-10)) + '">WhatsApp</a></div>' : '<div class="muted">No mobile number saved yet.</div>') +
     '<button class="btn green" onclick="newOrderFor(\'' + r.RetailerID + '\',\'' + r.Vertical + '\')">+ New order for this retailer</button></div>';
@@ -942,7 +978,7 @@ function renderRetailer(d) {
   h += '<details><summary>Edit retailer details</summary><div class="card" id="rform">' + retailerFields(r, d.areas) + '<button class="btn" onclick="saveRetailerForm(\'' + r.RetailerID + '\')">Save</button></div></details>';
   if (d.delPending) h += '<div class="card"><span class="badge amber">Delete waiting for ' + esc(d.delPending.approver) + '</span><div class="muted">Asked by ' + esc(d.delPending.by) + ' · ' + esc(d.delPending.at) + ' · ' + esc(d.delPending.reason) + '</div></div>';
   else if (d.canDelete) h += '<details><summary>Delete this retailer</summary><div class="card"><div class="muted">' + (d.delDirect ? 'The retailer is removed from all lists. Past invoices and orders stay.' : 'Goes to ' + esc(d.delApprover) + ' for approval. Past invoices and orders stay.') + '</div><label>Reason *</label><input id="rdel_r" placeholder="e.g. duplicate of another retailer, shop closed"><button class="btn sec" onclick="delRetailer(\'' + r.RetailerID + '\',this)">' + (d.delDirect ? 'Delete retailer' : 'Ask to delete') + '</button></div></details>';
-  h += '<div class="st">History</div><div class="card">' + (d.activity.length ? d.activity.map(function (a) { return '<div class="act"><span class="muted">' + esc(a.Time) + ' · ' + esc(a.User) + '</span><br>' + esc(a.Action) + ': ' + esc(a.Detail) + '</div>'; }).join('') : '<span class="muted">No follow-ups logged yet.</span>') + '</div>';
+  h += '<div class="st">History</div><div class="card">' + (d.activity.length ? d.activity.map(function (a) { return '<div class="act"><span class="muted">' + esc(a.Time) + ' · ' + esc(a.User) + '</span><br>' + esc(a.Action) + ': ' + rm(a.Detail) + '</div>'; }).join('') : '<span class="muted">No follow-ups logged yet.</span>') + '</div>';
   set(h);
 }
 function addRetMobile(id, after) {
@@ -1238,7 +1274,7 @@ function decideInc(id, dec, b) {
   if (dec === 'Denied') { note = prompt('Reason for denying incentive to everyone on this order (for example: no physical involvement of our team):'); if (note === null) return; if (!note.trim()) { toast('Write a reason to deny.'); return; } }
   else if (dec === 'Approved' && !confirm('Approve the incentive on this order? The team will then see their amounts.')) return;
   busy(b);
-  call('decideInc', {id: id, decision: dec, note: note}, function () { toast(dec === 'Approved' ? 'Incentive approved.' : dec === 'Denied' ? 'Incentive denied.' : 'Back to waiting for approval.'); if (S.view === 'incTeam' || (S.inc && document.getElementById('incappr'))) incTeam(); else openOrder(id); }, function () { b.disabled = false; });
+  call('decideInc', {id: id, decision: dec, note: note}, function () { toast(dec === 'Approved' ? 'Incentive approved.' : dec === 'Denied' ? 'Incentive denied.' : 'Back to waiting for approval.'); if (document.getElementById('wkinc')) work(); else if (S.view === 'incTeam' || (S.inc && document.getElementById('incappr'))) incTeam(); else openOrder(id); }, function () { b.disabled = false; });
 }
 function saveInc() { call('saveIncentive', {id: S.cur, values: collect('incbox')}, function (r) { toast(r.changed ? 'Saved ' + r.changed + ' change(s).' : 'No changes.'); openOrder(S.cur); }); }
 // ================================================================ STAFF: app access, service requests
@@ -1265,11 +1301,11 @@ function portalAdmin() {
     h += '<details class="card" id="inf_box"><summary><b>+ Add influencer</b></summary><label>Name *</label><input id="in_name"><label>Mobile *</label><input id="in_mob" type="tel" inputmode="tel"><label>City</label><input id="in_city">' +
       '<label>Office (leads go here)</label><select id="in_v">' + eV.map(function (v) { return '<option value="' + v.id + '">' + esc(v.name) + '</option>'; }).join('') + '</select><label>Note (who they are, terms agreed)</label><input id="in_note">' +
       '<button class="btn" onclick="addInfluencer(this)">Create login</button></details>';
-    h += '<div class="muted">Customer logins are given from the customer\'s order; retail partner logins from the retailer screen.</div>';
+    h += '<div class="muted">Customer logins are given from the customer\'s order' + (d.canRetailer ? '; retail partner logins from the retailer screen' : '') + '.</div>';
     d.list.forEach(function (x) {
       h += '<div class="card"><div class="row"><b>' + esc(x.name) + '</b><span class="badge ' + (x.active !== 'Yes' ? 'red' : (x.notLoggedIn ? 'amber' : 'green')) + '">' + esc(x.active !== 'Yes' ? 'Off' : (x.notLoggedIn ? 'Not used yet' : 'Active')) + '</span></div>' +
         '<div class="muted">' + esc(x.type) + ' · ' + esc(x.mobile) + (x.city ? ' · ' + esc(x.city) : '') + (x.vertical ? ' · ' + esc(x.vertical) : '') + (x.tempPin ? ' · temp PIN ' + esc(x.tempPin) : '') + '</div>' +
-        (u.mgr ? '<button class="chip" onclick="setPortal(\'' + x.id + '\',' + (x.active !== 'Yes') + ')">' + (x.active === 'Yes' ? 'Switch off' : 'Switch on') + '</button>' : '') + '</div>';
+        (x.canOff ? '<button class="chip" onclick="setPortal(\'' + x.id + '\',' + (x.active !== 'Yes') + ')">' + (x.active === 'Yes' ? 'Switch off' : 'Switch on') + '</button>' : '') + '</div>';
     });
     set(h);
   });
@@ -1484,7 +1520,7 @@ function dsrScreen(date) {
   call('dsrMine', {date: date}, function (d) {
     S.dsr = d;
     var y = new Date(Date.now() - 864e5 + 5.5 * 3600e3).toISOString().slice(0, 10);
-    var h = '<div class="chips"><span class="chip ' + (d.date === d.today ? 'on' : '') + '" onclick="dsrScreen()">Today</span><span class="chip ' + (d.date !== d.today ? 'on' : '') + '" onclick="dsrScreen(\'' + y + '\')">Yesterday</span></div>';
+    var h = dailyChips('dsr') + '<div class="chips"><span class="chip ' + (d.date === d.today ? 'on' : '') + '" onclick="dsrScreen()">Today</span><span class="chip ' + (d.date !== d.today ? 'on' : '') + '" onclick="dsrScreen(\'' + y + '\')">Yesterday</span></div>';
     h += '<div class="h">Daily sales summary · ' + esc(d.date) + '</div>';
     if (!d.forms.length) h += '<div class="card muted">No daily summary is set up for your role.</div>';
     d.forms.forEach(function (f, i) {
@@ -1494,6 +1530,7 @@ function dsrScreen(date) {
         var v = f.values[x[0]]; v = v === undefined || v === null ? '' : v;
         h += '<label>' + esc(x[1]) + (x[3] ? ' *' : '') + '</label>';
         if (x[2] === 'select') h += '<select data-k="' + x[0] + '"><option value="">— choose —</option>' + x[4].map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+        else if (x[2] === 'area') h += '<textarea data-k="' + x[0] + '" rows="3">' + esc(v) + '</textarea>';
         else h += '<input data-k="' + x[0] + '" value="' + esc(v) + '"' + (x[2] === 'num' ? ' type="number" inputmode="numeric" min="0"' : '') + '>';
       });
       h += '<button class="btn" onclick="dsrSave(' + i + ',this)">' + (f.done ? 'Update summary' : 'Submit summary') + '</button></div>';
@@ -1510,7 +1547,7 @@ function dsrSave(i, b) {
 function dsrTeamScreen(date) {
   loading();
   call('dsrTeam', {date: date}, function (d) {
-    var h = '<div class="card"><label>Date</label><input type="date" value="' + esc(d.date) + '" onchange="dsrTeamScreen(this.value)"></div>';
+    var h = dailyChips('dsrteam') + '<div class="card"><label>Date</label><input type="date" value="' + esc(d.date) + '" onchange="dsrTeamScreen(this.value)"></div>';
     h += '<div class="h">Daily sales summaries · ' + esc(d.date) + '</div>';
     if (!d.kinds.length) h += '<div class="card muted">No summaries set up yet.</div>';
     d.kinds.forEach(function (k) {
@@ -1518,7 +1555,7 @@ function dsrTeamScreen(date) {
       h += '<div class="st">' + esc(k.label) + ' · ' + k.rows.length + ' submitted</div>';
       if (k.missing.length) h += '<div class="note bad">Not submitted: ' + esc(k.missing.join(', ')) + '</div>';
       if (k.rows.length) h += '<div class="tbl"><table><tr><th>Name</th>' + nf.map(function (f) { return '<th>' + esc(f[1]) + '</th>'; }).join('') + '<th>Remarks</th></tr>' +
-        k.rows.map(function (r) { return '<tr><td>' + esc(r.name) + '<div class="muted">' + esc(r.vertical) + '</div></td>' + nf.map(function (f) { return '<td>' + (f[0] === 'Value' ? inr(r[f[0]]) : esc(r[f[0]])) + '</td>'; }).join('') + '<td>' + esc(r.Remarks || '') + '</td></tr>'; }).join('') + '</table></div>';
+        k.rows.map(function (r) { return '<tr><td>' + esc(r.name) + '<div class="muted">' + esc(r.vertical) + '</div></td>' + nf.map(function (f) { return f[2] === 'num' || f[2] === 'select' ? '<td>' + (f[0] === 'Value' ? inr(r[f[0]]) : esc(r[f[0]])) + '</td>' : '<td class="wrap">' + rm(r[f[0]], 90) + '</td>'; }).join('') + '<td class="wrap">' + rm(r.Remarks || '', 90) + '</td></tr>'; }).join('') + '</table></div>';
       var pf = k.fields.filter(function (f) { return f[2] === 'num'; });
       if (k.period.length) h += '<div class="muted" style="margin-top:6px">Total ' + esc(d.from) + ' to ' + esc(d.to) + '</div><div class="tbl"><table><tr><th>Name</th><th>Days</th>' + pf.map(function (f) { return '<th>' + esc(f[1]) + '</th>'; }).join('') + '</tr>' +
         k.period.map(function (r) { return '<tr><td>' + esc(r.name) + '</td><td>' + r.days + '</td>' + pf.map(function (f) { return '<td>' + (f[0] === 'Value' ? inr(r[f[0]] || 0) : (r[f[0]] || 0)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
@@ -1536,12 +1573,10 @@ function homeTiles() {
   if (S.boot.warehouses.length) t.push(['stock', '▤', 'Stock', 'Warehouse stock and entries']);
   t.push(['lead', '+', 'New lead / order', 'Add a customer or retail order']);
   if (u.colls) t.push(['coll', '₹', 'Collections', 'Payments received, by vertical']);
-  t.push(['upd', '✉', 'Daily work updates', u.mgr ? 'Who did what today, by vertical' : 'Your day – share on WhatsApp']);
-  if (u.dsr) t.push(['dsr', '✎', 'Daily sales summary', 'Fill today\'s summary']);
+  t.push(['daily', '✎', 'Daily reports', u.mgr ? 'Work updates and sales summaries' : (u.dsr ? 'Fill today\'s summary, share your day' : 'Your day – share on WhatsApp')]);
   if (u.service) t.push(['svc', '🔧', 'Service requests', 'Customer complaints']);
   if (u.canRefer) t.push(['earn', '★', u.incViewer ? 'Refer & incentives' : 'Refer & Earn', u.incViewer ? 'Referrals, team incentives, Champions' : 'Your referrals and earnings']);
   if (u.mgr) t.push(['dash', '▦', 'Dashboard', 'Orders, collections, daily updates']);
-  if (u.mgr) t.push(['dsrteam', '☷', 'Team daily summaries', 'Who filled, figures, month totals']);
   if (u.portalCreator) t.push(['logins', '👤', 'Customer & partner logins', 'Customers, influencers, retailers']);
   if (u.admin) t.push(['admin', '⚙', 'Staff users', 'Logins, roles, PINs']);
   return t;
@@ -1554,8 +1589,8 @@ function home() {
   if (S.boot.user.referrerOnly) return;
   callFast('myWork', {scope: 'mine'}, function (d) {
     var b = function (id, n, cls) { if ($('tb_' + id) && n) $('tb_' + id).innerHTML = '<span class="badge ' + (cls || 'amber') + '">' + n + '</span>'; };
-    b('work', d.tasks.length + (d.approvals || []).length + (d.payApprovals || []).length + (d.retApprovals || []).length + (d.stageApprovals || []).length + (d.follow || []).length, d.tasks.some(function (t) { return t.Overdue; }) ? 'red' : 'amber');
-    b('svc', d.service); if (d.dsr) b('dsr', d.dsr.pending ? d.dsr.pending + ' to fill' : '');
+    b('work', d.tasks.length + (d.approvals || []).length + (d.payApprovals || []).length + (d.retApprovals || []).length + (d.stageApprovals || []).length + (d.incApprovals || []).length + (d.follow || []).length, d.tasks.some(function (t) { return t.Overdue; }) ? 'red' : 'amber');
+    b('svc', d.service); if (d.dsr) b('daily', d.dsr.pending ? d.dsr.pending + ' to fill' : '');
   }, function () {});
 }
 window.addEventListener('popstate', function (e) {
