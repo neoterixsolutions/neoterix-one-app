@@ -855,7 +855,7 @@ function admin() {
   loading();
   call('users', {}, function (d) {
     S.adm = d;
-    var h = '<div class="row"><div class="h">Users · ' + d.users.length + '</div><button class="chip" onclick="editUser(null)">+ Add user</button></div><button class="btn sec" onclick="portalAdmin()">Customer, influencer and retail partner logins</button>';
+    var h = '<div class="row"><div class="h">' + (d.enroller ? 'Refer & Earn staff' : 'Users') + ' · ' + d.users.length + '</div><button class="chip" onclick="editUser(null)">+ Add ' + (d.enroller ? 'staff' : 'user') + '</button></div>' + (d.enroller ? '<div class="muted">Staff you add here can only refer leads (Refer & Earn). Dishant gives any other role.</div>' : '<button class="btn sec" onclick="portalAdmin()">Customer, influencer and retail partner logins</button>');
     d.users.forEach(function (x, i) {
       h += '<div class="card item" onclick="editUser(' + i + ')"><div class="row"><div class="name">' + esc(x.Name) + '</div>' + (x.Active === 'Yes' ? '' : '<span class="badge red">Inactive</span>') + (x.MustChangePin === 'Yes' ? ' <span class="badge amber">Not logged in yet</span>' : '') + '</div>' +
         '<div class="muted">Login: ' + esc(x.LoginID) + ' · ' + esc(String(x.Roles).split(',').map(function (r) { return S.boot.roles[r] || r; }).join(', ')) + '</div><div class="muted">Verticals: ' + esc(x.Verticals) + '</div></div>';
@@ -869,8 +869,8 @@ function editUser(i) {
   var h = '<button class="chip" onclick="admin()">← Users</button><div class="card" style="margin-top:10px"><div class="h">' + (i === null ? 'Add user' : 'Edit ' + esc(x.Name)) + '</div>';
   h += '<label>Name (as used in assignments)</label><input id="u_name" value="' + esc(x.Name || '') + '"><label>Login ID</label><input id="u_login" autocapitalize="none" value="' + esc(x.LoginID || '') + '">';
   h += '<label>Mobile</label><input id="u_mob" type="tel" value="' + esc(x.Mobile || '') + '"><label>Email</label><input id="u_mail" value="' + esc(x.Email || '') + '">';
-  h += '<label>Roles</label>' + Object.keys(S.boot.roles).map(function (r) { return '<label class="chk"><input type="checkbox" class="u_r" value="' + r + '"' + (roles.indexOf(r) > -1 ? ' checked' : '') + '> ' + esc(S.boot.roles[r]) + '</label>'; }).join('');
-  h += '<label>Verticals this person can see</label><label class="chk"><input type="checkbox" class="u_v" value="ALL"' + (verts.indexOf('ALL') > -1 ? ' checked' : '') + '> ALL verticals</label>' + S.adm.verticals.map(function (v) { return '<label class="chk"><input type="checkbox" class="u_v" value="' + v.id + '"' + (verts.indexOf(v.id) > -1 ? ' checked' : '') + '> ' + esc(v.id + ' ' + v.name) + '</label>'; }).join('');
+  if (S.adm.enroller) h += '<label>Access</label><div class="muted">Refer & Earn only (no order access)</div>'; else h += '<label>Roles</label>' + Object.keys(S.boot.roles).map(function (r) { return '<label class="chk"><input type="checkbox" class="u_r" value="' + r + '"' + (roles.indexOf(r) > -1 ? ' checked' : '') + '> ' + esc(S.boot.roles[r]) + '</label>'; }).join('');
+  h += '<label>Verticals this person can see</label>' + (S.adm.enroller ? '' : '<label class="chk"><input type="checkbox" class="u_v" value="ALL"' + (verts.indexOf('ALL') > -1 ? ' checked' : '') + '> ALL verticals</label>') + S.adm.verticals.map(function (v) { return '<label class="chk"><input type="checkbox" class="u_v" value="' + v.id + '"' + (verts.indexOf(v.id) > -1 ? ' checked' : '') + '> ' + esc(v.id + ' ' + v.name) + '</label>'; }).join('');
   h += '<label>Status</label><select id="u_act"><option' + (x.Active === 'Yes' ? ' selected' : '') + '>Yes</option><option' + (x.Active === 'No' ? ' selected' : '') + '>No</option></select>';
   h += '<button class="btn" onclick="saveUser(' + (i === null ? 'null' : '\'' + x.UserID + '\'') + ')">Save user</button>';
   if (i !== null) h += '<button class="btn sec" onclick="resetPin(\'' + x.UserID + '\')">Reset PIN</button>';
@@ -879,7 +879,7 @@ function editUser(i) {
 }
 function checked(cls) { var a = [], els = document.querySelectorAll('.' + cls); for (var i = 0; i < els.length; i++) if (els[i].checked) a.push(els[i].value); return a; }
 function saveUser(uid) {
-  call('saveUser', {UserID: uid, Name: $('u_name').value, LoginID: $('u_login').value, Mobile: $('u_mob').value, Email: $('u_mail').value, Roles: checked('u_r'), Verticals: checked('u_v'), Active: $('u_act').value}, function (r) {
+  call('saveUser', {UserID: uid, Name: $('u_name').value, LoginID: $('u_login').value, Mobile: $('u_mob').value, Email: $('u_mail').value, Roles: S.adm && S.adm.enroller ? ['REFERRER'] : checked('u_r'), Verticals: checked('u_v'), Active: $('u_act').value}, function (r) {
     if (r.tempPin) set('<div class="card"><div class="h">User created</div><div>Login ID: <b>' + esc($('u_login').value.toLowerCase()) + '</b></div><div>Temporary PIN: <b style="font-size:22px">' + r.tempPin + '</b></div><div class="muted">Share these privately. They will set their own PIN at first login.</div><button class="btn" onclick="admin()">Done</button></div>');
     else { toast('Saved.'); admin(); }
   });
@@ -1579,6 +1579,7 @@ function homeTiles() {
   if (u.mgr) t.push(['dash', '▦', 'Dashboard', 'Orders, collections, daily updates']);
   if (u.portalCreator) t.push(['logins', '👤', 'Customer & partner logins', 'Customers, influencers, retailers']);
   if (u.admin) t.push(['admin', '⚙', 'Staff users', 'Logins, roles, PINs']);
+  else if (u.enroller) t.push(['admin', '⚙', 'Staff Refer & Earn logins', 'Add staff who can refer leads']);
   return t;
 }
 function home() {
