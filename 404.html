@@ -1113,7 +1113,7 @@ function moveForm(type, ref) {
   h += '<div class="note" id="mv_hint" style="display:none">This entry needs approval before stock changes (unless you are the approver).</div><button class="btn" id="mv_btn" onclick="saveMove()">Save entry</button></div>';
   set(h); mvType();
 }
-function mvType() { var t = $('mv_type').value; var hint = $('mv_hint'); if (hint) hint.style.display = t === 'In - Supply' ? 'none' : 'block'; $('mv_to').style.display = t === 'Transfer out' ? 'block' : 'none'; $('mv_pl').textContent = t === 'In - Supply' ? 'Supplier (e.g. Tata Power)' : 'Party (retailer / customer)'; }
+function mvType() { var t = $('mv_type').value; var hint = $('mv_hint'); if (hint) hint.style.display = 'block'; $('mv_to').style.display = t === 'Transfer out' ? 'block' : 'none'; $('mv_pl').textContent = t === 'In - Supply' ? 'Supplier (e.g. Tata Power)' : 'Party (retailer / customer)'; }
 function saveMove() {
   var lines = [], ins = document.querySelectorAll('#mf input[data-item]');
   for (var i = 0; i < ins.length; i++) if (Number(ins[i].value) > 0) lines.push({itemId: ins[i].getAttribute('data-item'), qty: ins[i].value});
